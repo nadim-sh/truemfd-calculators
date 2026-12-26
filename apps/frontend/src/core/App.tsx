@@ -13,7 +13,7 @@ export function App() {
   useEffect(() => {
     applySeo({
       title: "Premium Financial Calculators | calculators@TrueMFD",
-      description: "Plan SIPs, withdrawals, PPF, goals, and cashflow returns with premium TrueMFD financial calculators.",
+      description: "Mutual fund illustration calculators from TrueMFD.",
       canonical: "https://calculators.truemfd.com/"
     });
   }, []);
@@ -28,7 +28,7 @@ export function App() {
               <img src="/assets/truemfd-logo.png" alt="TrueMFD logo" />
               <div>
                 <strong>TrueMFD</strong>
-                <span>AMFI REGISTERED MUTUAL FUND DISTRIBUTOR</span>
+                <span>AMFI REGISTERED MUTUAL FUND DISTRIBUTOR &amp; SIF DISTRIBUTOR</span>
               </div>
             </div>
             <div className="hero-founder-line" aria-label="Founder and registration details">
@@ -37,10 +37,10 @@ export function App() {
               <span>EUIN-E073190</span>
             </div>
             <p className="eyebrow ornamental">PREMIUM FINANCIAL CALCULATORS</p>
-            <h1>Plan Smarter. Invest Better. Grow Confidently.</h1>
-            <p className="lede">Powerful financial calculators designed to help investors make informed investment decisions with confidence.</p>
+            <h1>Nine calculators. Your own figures.</h1>
+            <p className="lede">See how a SIP, lumpsum or withdrawal could work out. Results are illustrations, not assured returns.</p>
             <div className="trust-badges" aria-label="Calculator strengths">
-              {["Accurate", "Reliable", "Insightful", "Investor-First"].map((item) => <span key={item}><BadgeCheck aria-hidden /> {item}</span>)}
+              {["Nine tools", "Your own figures", "Charts and schedules", "Illustration only"].map((item) => <span key={item}><BadgeCheck aria-hidden /> {item}</span>)}
             </div>
             <div className="hero-actions">
               <a className="button-link" href="#calculators">Explore Calculators</a>
@@ -50,20 +50,20 @@ export function App() {
 
           <div className="hero-insights" aria-label="Premium investment workspace">
             <div className="wealth-card main">
-              <span>SIP Future Value</span>
-              <strong>Rs 2,45,67,890</strong>
-              <small>Illustrative projection for long-term planning</small>
+              <span>Illustrated value</span>
+              <strong>₹2,27,93,253</strong>
+              <small>₹10,000 a month for 30 years at an assumed 10% a year. Not an assured return.</small>
             </div>
             <div className="hero-chart" aria-hidden>
               {Array.from({ length: 12 }, (_, index) => <i key={index} />)}
             </div>
             <div className="wealth-card compact">
-              <span>Estimated Return</span>
-              <strong>13.24%</strong>
+              <span>Assumed rate</span>
+              <strong>10% a year</strong>
             </div>
             <div className="wealth-card compact second">
-              <span>Total Investment</span>
-              <strong>Rs 36,00,000</strong>
+              <span>Invested</span>
+              <strong>₹36,00,000</strong>
             </div>
           </div>
         </motion.div>
@@ -71,7 +71,7 @@ export function App() {
           <img src="/assets/truemfd-logo.png" alt="TrueMFD logo" />
           <div>
             <strong>TrueMFD</strong>
-            <span>AMFI Registered Mutual Fund Distributor</span>
+            <span>AMFI Registered Mutual Fund Distributor &amp; SIF Distributor</span>
           </div>
           <p>9822204877 / 9284731200</p>
           <p>nadim@truemfd.com</p>
@@ -85,7 +85,7 @@ export function App() {
               <p className="eyebrow">OUR CALCULATORS</p>
               <h2>Choose a Planning Tool</h2>
             </div>
-            <span>Nine precision financial calculators for every investment decision.</span>
+            <span>Nine calculators. Every result depends on the figures you enter.</span>
           </div>
           <div className="dashboard-grid">
             {calculators.map((calculator, index) => (
@@ -105,7 +105,7 @@ export function App() {
         {[
           ["Fast Decisions", "Live calculations update as assumptions change."],
           ["Clear Outputs", "Charts, schedules, copy, PDF, and CSV exports stay consistent."],
-          ["Advisory Ready", "Designed for client conversations and goal-based planning."]
+          ["Goal Illustrations", "See what SIP a target amount would need, on the figures you enter."]
         ].map(([title, text]) => (
           <article key={title}>
             <ShieldCheck aria-hidden />
@@ -118,14 +118,14 @@ export function App() {
       <section className="why-section" aria-label="Why TrueMFD">
         <div className="why-heading">
           <p className="eyebrow centered">WHY TRUEMFD</p>
-          <h2>Premium guidance with clarity and care.</h2>
+          <h2>Mutual fund distribution with clarity and care.</h2>
         </div>
         <div className="brand-principles">
         {[
-          { item: "Trust", text: "Honest advice.", icon: ShieldCheck },
+          { item: "Trust", text: "Clear information.", icon: ShieldCheck },
           { item: "Focus", text: "Goal based investing.", icon: Target },
-          { item: "Integrity", text: "Always putting interests first.", icon: BadgeCheck },
-          { item: "Relationships", text: "Long-term guidance.", icon: Handshake }
+          { item: "Integrity", text: "Open about risks, costs and commission.", icon: BadgeCheck },
+          { item: "Relationships", text: "Long-term service.", icon: Handshake }
         ].map(({ item, text, icon: Icon }) => (
           <div key={item}>
             <Icon aria-hidden />

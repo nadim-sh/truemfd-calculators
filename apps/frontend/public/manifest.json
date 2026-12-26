@@ -1,7 +1,7 @@
 {
   "name": "calculators@TrueMFD",
   "short_name": "TrueMFD Calc",
-  "description": "Premium mutual fund and wealth planning calculators from TrueMFD.",
+  "description": "Mutual fund illustration calculators from TrueMFD.",
   "id": "/",
   "start_url": "/?source=pwa",
   "scope": "/",

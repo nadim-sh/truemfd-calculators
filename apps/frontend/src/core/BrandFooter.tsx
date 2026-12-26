@@ -8,7 +8,7 @@ export function BrandFooter() {
         <div>
           <strong>TrueMFD</strong>
           <p>Nadim Sarfraz Husain</p>
-          <span>AMFI Registered Mutual Fund Distributor | ARN-2213 | EUIN-E073190</span>
+          <span>AMFI Registered Mutual Fund Distributor &amp; SIF Distributor | ARN-2213 | EUIN-E073190</span>
         </div>
       </div>
       <div className="footer-contact" aria-label="TrueMFD contact details">

@@ -14,7 +14,7 @@ export function BrandHeader() {
         <img className="brand-logo" src="/assets/truemfd-logo.png" alt="TrueMFD logo" />
         <span>
           <strong>TrueMFD</strong>
-          <small>AMFI Registered Mutual Fund Distributor</small>
+          <small>AMFI Registered Mutual Fund Distributor &amp; SIF Distributor</small>
         </span>
       </Link>
       <div className="desktop-links">
