@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from datetime import date
 from math import isfinite
 
 
@@ -9,6 +10,7 @@ class CalculationError(ValueError):
 
 CASHFLOW_SIGN_MESSAGE = "IRR/XIRR requires at least one investment outflow and one return inflow."
 RATE_FAILURE_MESSAGE = "IRR/XIRR could not find a reliable rate for these cashflows."
+CASHFLOW_DATE_MESSAGE = "XIRR needs payments on at least two different dates."
 MIN_RATE = -0.999999
 MAX_ITERATIONS = 60
 NPV_TOLERANCE = 1e-7
@@ -42,7 +44,7 @@ def step_up_sip(
     value = 0.0
     invested = 0.0
     schedule = []
-    flat = standard_sip(monthly, annual_return, years)["result"]["future_value"]
+    flat = standard_sip(monthly, annual_return, years)["result"]
     for year in range(1, years + 1):
         contribution = (
             monthly + annual_step_up_amount * (year - 1)
@@ -71,7 +73,8 @@ def step_up_sip(
             "future_value": value,
             "gain": value - invested,
             "final_monthly_sip": contribution if years else monthly,
-            "extra_gain_vs_flat_sip": value - flat,
+            "extra_invested_vs_flat_sip": invested - flat["total_investment"],
+            "extra_gain_vs_flat_sip": (value - invested) - flat["gain"],
         },
         schedule,
     )
@@ -103,7 +106,7 @@ def swp(corpus: float, monthly_withdrawal: float, annual_return: float, years: i
     for month in range(1, years * 12 + 1):
         balance = max(0, balance * (1 + rate) - monthly_withdrawal)
         schedule.append({"period": month, "withdrawal": monthly_withdrawal, "value": balance})
-    return response("swp", {"corpus_remaining": balance, "total_withdrawal": monthly_withdrawal * years * 12}, schedule)
+    return response("swp", {"corpus_remaining": balance, "total_withdrawal": monthly_withdrawal * years * 12, "starting_corpus": corpus}, schedule)
 
 
 def ppf(yearly_investment: float, annual_return: float, years: int) -> dict:
@@ -116,32 +119,47 @@ def ppf(yearly_investment: float, annual_return: float, years: int) -> dict:
 
 
 def sip_vs_lumpsum(monthly: float, principal: float, annual_return: float, years: int) -> dict:
-    sip = standard_sip(monthly, annual_return, years)["result"]["future_value"]
-    lump = lumpsum(principal, annual_return, years)["result"]["future_value"]
+    sip_response = standard_sip(monthly, annual_return, years)
+    lump_response = lumpsum(principal, annual_return, years)
+    sip = sip_response["result"]["future_value"]
+    lump = lump_response["result"]["future_value"]
     return {
         "calculator": "sip-vs-lumpsum",
-        "result": {"sip_value": sip, "lumpsum_value": lump, "recommendation": "sip" if sip > lump else "lumpsum"},
-        "schedule": [],
+        "result": {
+            "sip_invested": sip_response["result"]["total_investment"],
+            "sip_value": sip,
+            "lumpsum_invested": principal,
+            "lumpsum_value": lump,
+            "illustrated_difference": abs(sip - lump),
+        },
+        "schedule": sip_response["schedule"] + lump_response["schedule"],
         "chart": [{"label": "SIP", "value": sip}, {"label": "Lumpsum", "value": lump}],
     }
 
 
 def irr(cashflows: list[float]) -> dict:
-    return _rate_response("irr", cashflows, annualized=False)
-
-
-def xirr(cashflows: list[float]) -> dict:
-    return _rate_response("xirr", cashflows, annualized=True)
-
-
-def _rate_response(name: str, cashflows: list[float], annualized: bool) -> dict:
     validate_cashflows(cashflows)
-    rate = solve_periodic_rate(cashflows)
-    final_rate = ((1 + rate) ** 12 - 1) * 100 if annualized else rate * 100
-    if not isfinite(final_rate):
-        raise CalculationError(RATE_FAILURE_MESSAGE)
+    rate = solve_rate(cashflows, [float(index) for index in range(len(cashflows))])
     schedule = [{"period": index, "cashflow": cashflow} for index, cashflow in enumerate(cashflows)]
-    return response(name, {"rate": final_rate}, schedule)
+    return response("irr", {"rate": rate * 100, "cashflows": len(cashflows)}, schedule)
+
+
+def xirr(dated_cashflows: list[tuple[date, float]]) -> dict:
+    """Yearly rate that brings every dated payment to zero, counting actual days over 365."""
+    ordered = sorted(dated_cashflows, key=lambda item: item[0])
+    amounts = [amount for _, amount in ordered]
+    validate_cashflows(amounts)
+    start = ordered[0][0]
+    if ordered[-1][0] == start:
+        raise CalculationError(CASHFLOW_DATE_MESSAGE)
+    rate = solve_rate(amounts, [(day - start).days / 365 for day, _ in ordered])
+    schedule = [{"date": day.strftime("%d-%m-%Y"), "cashflow": amount} for day, amount in ordered]
+    return {
+        "calculator": "xirr",
+        "result": {"rate": rate * 100, "cashflows": len(amounts)},
+        "schedule": schedule,
+        "chart": [{"label": row["date"], "value": row["cashflow"]} for row in schedule],
+    }
 
 
 def validate_cashflows(cashflows: list[float]) -> None:
@@ -152,26 +170,49 @@ def validate_cashflows(cashflows: list[float]) -> None:
         raise CalculationError(CASHFLOW_SIGN_MESSAGE)
 
 
-def solve_periodic_rate(cashflows: list[float]) -> float:
+def solve_rate(cashflows: list[float], times: list[float]) -> float:
+    def value_at(rate: float) -> float:
+        return sum(cashflow / (1 + rate) ** time for cashflow, time in zip(cashflows, times))
+
     rate = 0.1
     for _ in range(MAX_ITERATIONS):
-        value = sum(cashflow / (1 + rate) ** index for index, cashflow in enumerate(cashflows))
-        derivative = sum(-(index * cashflow) / (1 + rate) ** (index + 1) for index, cashflow in enumerate(cashflows))
+        derivative = sum(-(time * cashflow) / (1 + rate) ** (time + 1) for cashflow, time in zip(cashflows, times))
         if abs(derivative) < 1e-9:
             break
-        next_rate = rate - value / derivative
+        next_rate = rate - value_at(rate) / derivative
         if not isfinite(next_rate) or next_rate <= MIN_RATE:
-            raise CalculationError(RATE_FAILURE_MESSAGE)
+            return bisect_rate(value_at, cashflows)
         if abs(next_rate - rate) < 1e-10:
             rate = next_rate
             break
         rate = next_rate
 
-    residual = sum(cashflow / (1 + rate) ** index for index, cashflow in enumerate(cashflows))
-    scale = max(1.0, sum(abs(cashflow) for cashflow in cashflows))
-    if not isfinite(rate) or abs(residual) / scale > NPV_TOLERANCE:
-        raise CalculationError(RATE_FAILURE_MESSAGE)
+    if not is_reliable(rate, value_at, cashflows):
+        return bisect_rate(value_at, cashflows)
     return rate
+
+
+def bisect_rate(value_at, cashflows: list[float]) -> float:
+    """Used when Newton's method leaves the valid range: look for a sign change, then halve it."""
+    edges = [-0.99, -0.9, -0.75, -0.5, -0.25, 0, 0.1, 0.25, 0.5, 1, 2, 5, 10, 100, 1000]
+    for low, high in zip(edges, edges[1:]):
+        if value_at(low) * value_at(high) > 0:
+            continue
+        for _ in range(200):
+            middle = (low + high) / 2
+            if value_at(low) * value_at(middle) <= 0:
+                high = middle
+            else:
+                low = middle
+        rate = (low + high) / 2
+        if is_reliable(rate, value_at, cashflows):
+            return rate
+    raise CalculationError(RATE_FAILURE_MESSAGE)
+
+
+def is_reliable(rate: float, value_at, cashflows: list[float]) -> bool:
+    scale = max(1.0, sum(abs(cashflow) for cashflow in cashflows))
+    return isfinite(rate) and abs(value_at(rate)) / scale <= NPV_TOLERANCE
 
 
 def response(calculator: str, result: dict, schedule: list[dict]) -> dict:

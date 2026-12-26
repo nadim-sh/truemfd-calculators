@@ -1,3 +1,5 @@
+from datetime import date
+
 import pytest
 from pytest import approx
 
@@ -8,6 +10,7 @@ from app.financial_engine.engine import (
     goal_sip,
     irr,
     ppf,
+    sip_vs_lumpsum,
     standard_sip,
     step_up_sip,
     swp,
@@ -56,10 +59,39 @@ def test_irr_solves_periodic_cashflows():
     assert result["result"]["rate"] == approx(2.3647, abs=0.0001)
 
 
-def test_xirr_returns_annualized_periodic_cashflow_rate():
-    result = xirr([-100000, 25000, 30000, 35000, 40000])
+def test_xirr_uses_the_dates_of_irregular_cashflows():
+    result = xirr(
+        [
+            (date(2022, 4, 1), -100000),
+            (date(2024, 1, 22), 30000),
+            (date(2023, 7, 10), 25000),
+            (date(2024, 9, 5), 35000),
+            (date(2025, 3, 18), 40000),
+        ]
+    )
     assert result["calculator"] == "xirr"
-    assert result["result"]["rate"] == approx(230.8397, abs=0.0001)
+    assert result["result"]["rate"] == approx(12.6262, abs=0.0001)
+    assert result["schedule"][1] == {"date": "10-07-2023", "cashflow": 25000}
+
+
+def test_xirr_solves_losses_and_needs_two_dates():
+    loss = xirr([(date(2020, 1, 1), -100000), (date(2021, 7, 1), 20000), (date(2023, 1, 1), 30000)])
+    assert loss["result"]["rate"] == approx(-24.4300, abs=0.0001)
+    with pytest.raises(CalculationError, match="two different dates"):
+        xirr([(date(2024, 1, 1), -100), (date(2024, 1, 1), 110)])
+
+
+def test_step_up_sip_shows_extra_investment_apart_from_extra_gain():
+    result = step_up_sip(10000, 12, 10, 10)["result"]
+    assert result["extra_invested_vs_flat_sip"] == approx(712490.95, abs=0.01)
+    assert result["extra_gain_vs_flat_sip"] == approx(338444.55, abs=0.01)
+
+
+def test_sip_vs_lumpsum_reports_a_neutral_difference():
+    result = sip_vs_lumpsum(10000, 500000, 12, 10)
+    assert result["result"]["illustrated_difference"] == approx(770466.66, abs=0.01)
+    assert "recommendation" not in result["result"]
+    assert len(result["schedule"]) == 130
 
 
 def test_rate_calculators_reject_invalid_cashflow_signs_and_counts():
@@ -67,7 +99,7 @@ def test_rate_calculators_reject_invalid_cashflow_signs_and_counts():
         irr([100, 200, 300])
 
     with pytest.raises(CalculationError, match=CASHFLOW_SIGN_MESSAGE):
-        xirr([-100, -200, -300])
+        xirr([(date(2023, 1, 1), -100), (date(2024, 1, 1), -200)])
 
     with pytest.raises(CalculationError, match="Enter at least two valid cashflow entries."):
         irr([-100])
@@ -75,4 +107,4 @@ def test_rate_calculators_reject_invalid_cashflow_signs_and_counts():
 
 def test_rate_calculators_reject_non_convergent_or_invalid_results():
     with pytest.raises(CalculationError, match=RATE_FAILURE_MESSAGE):
-        xirr([-100, 0.000001])
+        xirr([(date(2023, 1, 1), -100), (date(2024, 1, 1), 0.000001)])

@@ -1,3 +1,4 @@
+from datetime import date
 from typing import Literal
 
 from pydantic import BaseModel, Field
@@ -49,3 +50,12 @@ class SipVsLumpsumRequest(BaseModel):
 
 class CashflowRequest(BaseModel):
     cashflows: list[float]
+
+
+class DatedCashflow(BaseModel):
+    date: date
+    amount: float
+
+
+class DatedCashflowRequest(BaseModel):
+    cashflows: list[DatedCashflow]

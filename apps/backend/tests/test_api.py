@@ -35,7 +35,7 @@ def test_all_calculator_endpoints_return_results():
         ("swp", {"corpus": 5000000, "monthly_withdrawal": 40000, "annual_return": 8, "years": 10}),
         ("ppf", {"yearly_investment": 150000, "annual_return": 7.1, "years": 15}),
         ("sip-vs-lumpsum", {"monthly_investment": 10000, "principal": 500000, "annual_return": 12, "years": 10}),
-        ("xirr", {"cashflows": [-100000, 25000, 30000, 35000, 40000]}),
+        ("xirr", {"cashflows": [{"date": "2023-01-01", "amount": -100000}, {"date": "2024-01-01", "amount": 110000}]}),
         ("irr", {"cashflows": [-100000, 25000, 30000, 35000, 40000]}),
     ]
 
@@ -83,14 +83,14 @@ def test_cashflow_api_rejects_all_positive_and_all_negative_cashflows():
 
 
 def test_cashflow_api_rejects_insufficient_cashflows():
-    response = client.post("/api/v1/calculators/xirr", json={"cashflows": [-100]})
+    response = client.post("/api/v1/calculators/xirr", json={"cashflows": [{"date": "2023-01-01", "amount": -100}]})
 
     assert response.status_code == 422
     assert response.json()["detail"] == "Enter at least two valid cashflow entries."
 
 
 def test_cashflow_api_rejects_invalid_solver_result():
-    response = client.post("/api/v1/calculators/xirr", json={"cashflows": [-100, 0.000001]})
+    response = client.post("/api/v1/calculators/xirr", json={"cashflows": [{"date": "2023-01-01", "amount": -100}, {"date": "2024-01-01", "amount": 0.000001}]})
 
     assert response.status_code == 422
     assert response.json()["detail"] == "IRR/XIRR could not find a reliable rate for these cashflows."

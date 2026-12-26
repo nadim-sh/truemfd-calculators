@@ -14,6 +14,7 @@ from app.financial_engine.engine import (
 )
 from app.schemas.calculators import (
     CashflowRequest,
+    DatedCashflowRequest,
     GoalSipRequest,
     LumpsumRequest,
     PpfRequest,
@@ -74,8 +75,8 @@ def sip_vs_lumpsum_endpoint(payload: SipVsLumpsumRequest):
 
 
 @router.post("/calculators/xirr")
-def xirr_endpoint(payload: CashflowRequest):
-    return rate_or_422(lambda: xirr(payload.cashflows))
+def xirr_endpoint(payload: DatedCashflowRequest):
+    return rate_or_422(lambda: xirr([(item.date, item.amount) for item in payload.cashflows]))
 
 
 @router.post("/calculators/irr")
