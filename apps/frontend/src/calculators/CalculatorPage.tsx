@@ -3,7 +3,7 @@ import { useForm } from "react-hook-form";
 import { Copy, Download, FileText, Printer, RotateCcw, Share2 } from "lucide-react";
 import { Area, AreaChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { CalculatorDefinition, FieldName } from "./types";
-import { CASHFLOW_SIGN_MESSAGE, CalculatorResult, runCalculator } from "../engine/financialEngine";
+import { CASHFLOW_SIGN_MESSAGE, CalculatorResult, parseDatedCashflows, runCalculator } from "../engine/financialEngine";
 import { runCalculatorApi } from "../engine/apiClient";
 import { exportCsv, exportPdf, printPage, shareResult } from "../core/exports";
 import { formatChartValue, formatResultValue, formatScheduleValue, formatSummary, summaryText } from "../core/resultFormatting";
@@ -26,7 +26,8 @@ const fieldLabels: Record<string, string> = {
   corpus: "Starting corpus",
   monthlyWithdrawal: "Monthly withdrawal",
   yearlyInvestment: "Yearly investment",
-  cashflows: "Cashflows"
+  cashflows: "Cashflows",
+  datedCashflows: "Dated cashflows"
 };
 
 const defaults: FormValues = {
@@ -41,12 +42,15 @@ const defaults: FormValues = {
   corpus: 5000000,
   monthlyWithdrawal: 40000,
   yearlyInvestment: 150000,
-  cashflows: "-100000,25000,30000,35000,40000"
+  cashflows: "-100000,25000,30000,35000,40000",
+  datedCashflows: "01-04-2022, -100000\n10-07-2023, 25000\n22-01-2024, 30000\n05-09-2024, 35000\n18-03-2025, 40000"
 };
+
+const PPF_RATE = 7.1;
 
 export function CalculatorPage({ calculator }: { calculator: CalculatorDefinition }) {
   const params = new URLSearchParams(window.location.search);
-  const pageDefaults: FormValues = { ...defaults, ...(calculator.engine === "ppf" ? { years: 15 } : {}) };
+  const pageDefaults: FormValues = { ...defaults, ...(calculator.engine === "ppf" ? { years: 15, annualReturn: PPF_RATE } : {}) };
   const hydrated = {
     ...Object.fromEntries(calculator.fields.map((field) => [field, params.get(field) ?? pageDefaults[field]])),
     ...(calculator.engine === "stepUpSip" ? {
@@ -163,10 +167,11 @@ export function CalculatorPage({ calculator }: { calculator: CalculatorDefinitio
         </aside>
 
         <form className="panel form-panel">
-          {calculator.fields.map((field) => field === "cashflows" ? (
+          {calculator.fields.map((field) => field === "cashflows" || field === "datedCashflows" ? (
             <label key={field}>
               <span>{fieldLabels[field]}</span>
               <textarea {...register(field, fieldRules(field, calculator.engine))} aria-invalid={Boolean(errors[field])} />
+              {field === "datedCashflows" && <small className="field-hint">One payment per line: date (DD-MM-YYYY), then the amount. Put a minus before money you invested.</small>}
               {errors[field]?.message && <small className="field-error">{String(errors[field]?.message)}</small>}
             </label>
           ) : calculator.engine === "stepUpSip" && field === "annualIncrease" ? (
@@ -346,6 +351,13 @@ function fieldRules(field: FieldName, engine: CalculatorDefinition["engine"]) {
     };
   }
 
+  if (field === "datedCashflows") {
+    return {
+      required: "Enter at least two dated cashflows.",
+      validate: (value: string | number) => parseDatedCashflows(String(value)).error || runCalculator("xirr", { datedCashflows: value }).error || true
+    };
+  }
+
   const min = field === "years" && engine === "ppf" ? 15 : 0;
   const max = field === "yearlyInvestment" ? 150000 : field === "annualReturn" && engine === "ppf" ? 20 : field === "annualReturn" ? 100 : field === "years" ? 60 : undefined;
   return {
@@ -374,11 +386,12 @@ function stepUpRules(type: "percentage" | "fixed_amount") {
 
 function assumptionsFor(calculator: CalculatorDefinition) {
   const common = calculator.fields
-    .filter((field) => field !== "cashflows")
+    .filter((field) => field !== "cashflows" && field !== "datedCashflows")
     .map((field) => fieldLabels[field] ?? field);
   if (calculator.engine === "stepUpSip") return [...common, "Step-up mode can be percentage or fixed yearly rupee increase"];
-  if (calculator.engine === "irr" || calculator.engine === "xirr") return ["Cashflows must include at least one outflow and one inflow", "Rates are solver-based and depend on the cashflow pattern"];
-  if (calculator.engine === "ppf") return [...common, "PPF illustration assumes yearly compounding and current input rate"];
+  if (calculator.engine === "xirr") return ["Cashflows must include at least one outflow and one inflow", "Counts the actual days between dates, over a 365-day year", "Over less than a year, a short-term result is scaled up to a full year and can look very high"];
+  if (calculator.engine === "irr") return ["Cashflows must include at least one outflow and one inflow", "Rates are solver-based and depend on the cashflow pattern"];
+  if (calculator.engine === "ppf") return [...common, "PPF illustration assumes yearly compounding at the rate you enter", "Opens at 7.1%, the government rate for October to December 2026, which is reviewed every quarter"];
   return common;
 }
 
@@ -411,8 +424,8 @@ function formulaFor(calculator: CalculatorDefinition) {
     goalSip: "Required SIP derived from target future value and monthly compounding.",
     swp: "Corpus grows monthly, then planned withdrawal is deducted.",
     ppf: "Yearly contribution compounded annually at the entered rate.",
-    sipVsLumpsum: "Compares SIP future value against lumpsum future value.",
-    xirr: "Annualized solver-based return for irregular cashflows.",
+    sipVsLumpsum: "Shows SIP future value beside lumpsum future value. The amounts invested can differ.",
+    xirr: "The yearly rate at which all dated cashflows balance to zero.",
     irr: "Periodic solver-based return for cashflow series."
   };
   return map[calculator.engine];

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { runCalculatorApi } from "./apiClient";
+import { normalizeBaseUrl, runCalculatorApi } from "./apiClient";
 
 describe("api client", () => {
   afterEach(() => {
@@ -43,20 +43,29 @@ describe("api client", () => {
   });
 
   it("labels rate responses for IRR and XIRR", async () => {
-    vi.spyOn(globalThis, "fetch").mockResolvedValue({
+    const fetchMock = vi.spyOn(globalThis, "fetch").mockResolvedValue({
       ok: true,
       json: async () => ({
         calculator: "xirr",
-        result: { rate: 230.8397 },
-        schedule: [{ period: 0, cashflow: -100000 }],
-        chart: [{ label: "0", value: -100000 }]
+        result: { rate: 12.5 },
+        schedule: [{ date: "01-04-2022", cashflow: -100000 }],
+        chart: [{ label: "01-04-2022", value: -100000 }]
       })
     } as Response);
 
-    const result = await runCalculatorApi("xirr", { cashflows: "-100000,25000,30000,35000,40000" });
+    const result = await runCalculatorApi("xirr", { datedCashflows: "01-04-2022, -100000\n10-07-2023, 125000" });
 
-    expect(result.summary.XIRR).toBe(230.8397);
-    expect(result.rate).toBe(230.8397);
+    expect(JSON.parse(String(fetchMock.mock.calls[0][1]?.body))).toEqual({
+      cashflows: [{ date: "2022-04-01", amount: -100000 }, { date: "2023-07-10", amount: 125000 }]
+    });
+    expect(result.summary.XIRR).toBe(12.5);
+    expect(result.rate).toBe(12.5);
+  });
+
+  it("turns Render's bare service name into a public address", () => {
+    expect(normalizeBaseUrl("truemfd-calculators-api")).toBe("https://truemfd-calculators-api.onrender.com");
+    expect(normalizeBaseUrl("api.example.com/")).toBe("https://api.example.com");
+    expect(normalizeBaseUrl("http://localhost:8000")).toBe("http://localhost:8000");
   });
 }
 );

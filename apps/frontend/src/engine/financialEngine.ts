@@ -13,6 +13,7 @@ export interface CalculatorResult {
 }
 
 export const CASHFLOW_SIGN_MESSAGE = "IRR/XIRR requires at least one investment outflow and one return inflow.";
+export const CASHFLOW_DATE_MESSAGE = "XIRR needs payments on at least two different dates.";
 export const RATE_FAILURE_MESSAGE = "IRR/XIRR could not find a reliable rate for these cashflows.";
 
 export function runCalculator(engine: EngineName, input: Input): CalculatorResult {
@@ -25,8 +26,8 @@ export function runCalculator(engine: EngineName, input: Input): CalculatorResul
     case "swp": return swp(v("corpus"), v("monthlyWithdrawal"), v("annualReturn"), v("years"));
     case "ppf": return ppf(v("yearlyInvestment"), v("annualReturn"), v("years"));
     case "sipVsLumpsum": return sipVsLumpsum(v("monthlyInvestment"), v("principal"), v("annualReturn"), v("years"));
-    case "xirr": return cashflowRate(String(input.cashflows ?? ""), true);
-    case "irr": return cashflowRate(String(input.cashflows ?? ""), false);
+    case "xirr": return xirr(String(input.datedCashflows ?? ""));
+    case "irr": return irr(String(input.cashflows ?? ""));
   }
 }
 
@@ -46,7 +47,8 @@ function stepUpSip(monthly: number, annualReturn: number, years: number, annualI
   let value = 0;
   let invested = 0;
   const schedule: Row[] = [];
-  const flat = standardSip(monthly, annualReturn, years).futureValue ?? 0;
+  const flatValue = standardSip(monthly, annualReturn, years).futureValue ?? 0;
+  const flatInvested = monthly * years * 12;
   let contribution = monthly;
   for (let year = 1; year <= years; year += 1) {
     contribution = stepUpType === "fixed_amount"
@@ -71,7 +73,8 @@ function stepUpSip(monthly: number, annualReturn: number, years: number, annualI
     "Future value": value,
     "Estimated gain": value - invested,
     "Final monthly SIP": contribution,
-    "Extra gain vs Flat SIP": value - flat
+    "Extra invested vs Flat SIP": invested - flatInvested,
+    "Extra gain vs Flat SIP": (value - invested) - (flatValue - flatInvested)
   };
   return {
     summary,
@@ -122,43 +125,110 @@ function sipVsLumpsum(monthly: number, principal: number, annualReturn: number, 
   const sip = standardSip(monthly, annualReturn, years);
   const lump = lumpsum(principal, annualReturn, years);
   return {
-    summary: { "SIP value": sip.futureValue ?? 0, "Lumpsum value": lump.futureValue ?? 0, Recommendation: (sip.futureValue ?? 0) > (lump.futureValue ?? 0) ? "SIP leads for these inputs" : "Lumpsum leads for these inputs" },
+    summary: {
+      "SIP invested": monthly * Math.round(years * 12),
+      "SIP value": sip.futureValue ?? 0,
+      "Lumpsum invested": principal,
+      "Lumpsum value": lump.futureValue ?? 0,
+      "Illustrated difference": Math.abs((sip.futureValue ?? 0) - (lump.futureValue ?? 0))
+    },
     schedule: [...sip.schedule, ...lump.schedule],
     chart: [{ label: "SIP", value: sip.futureValue ?? 0 }, { label: "Lumpsum", value: lump.futureValue ?? 0 }],
     futureValue: Math.max(sip.futureValue ?? 0, lump.futureValue ?? 0)
   };
 }
 
-function cashflowRate(raw: string, annualized: boolean): CalculatorResult {
+function irr(raw: string): CalculatorResult {
   const cashflows = raw.split(",").map((item) => Number(item.trim())).filter(Number.isFinite);
-  const invalid = validateCashflows(cashflows);
   const schedule = cashflows.map((cashflow, index) => ({ period: index, cashflow }));
   const chart = cashflows.map((cashflow, index) => ({ label: String(index), value: cashflow }));
-  const label = annualized ? "XIRR" : "IRR";
-  if (invalid) return { summary: { [label]: invalid, "Cashflows": cashflows.length }, schedule, chart, error: invalid };
+  return rateResult("IRR", cashflows, cashflows.map((_, index) => index), schedule, chart, validateCashflows(cashflows));
+}
+
+function xirr(raw: string): CalculatorResult {
+  const { entries, error } = parseDatedCashflows(raw);
+  const cashflows = entries.map((entry) => entry.amount);
+  const schedule = entries.map((entry) => ({ date: entry.label, cashflow: entry.amount }));
+  const chart = entries.map((entry) => ({ label: entry.label, value: entry.amount }));
+  const times = entries.map((entry) => (entry.day - entries[0].day) / 365);
+  const invalid = error || validateCashflows(cashflows) || (times[times.length - 1] === 0 ? CASHFLOW_DATE_MESSAGE : "");
+  return rateResult("XIRR", cashflows, times, schedule, chart, invalid);
+}
+
+export interface DatedCashflow {
+  /** Whole days since 1 January 1970. */
+  day: number;
+  iso: string;
+  label: string;
+  amount: number;
+}
+
+/** Reads one payment per line as "DD-MM-YYYY, amount" and returns the payments in date order. */
+export function parseDatedCashflows(raw: string): { entries: DatedCashflow[]; error: string } {
+  const entries: DatedCashflow[] = [];
+  for (const line of raw.split(/\r?\n/).map((item) => item.trim()).filter(Boolean)) {
+    const match = /^(\d{1,2})[-/.](\d{1,2})[-/.](\d{4})\s*[,;\s]\s*(-?)\s*([\d,]*\.?\d+)$/.exec(line);
+    const problem = `Check this line: ${line}. Use DD-MM-YYYY, then a comma and the amount.`;
+    if (!match) return { entries: sortByDay(entries), error: problem };
+    const [day, month, year] = [Number(match[1]), Number(match[2]), Number(match[3])];
+    const time = Date.UTC(year, month - 1, day);
+    const parsed = new Date(time);
+    const amount = Number(match[5].replace(/,/g, "")) * (match[4] ? -1 : 1);
+    if (year < 1900 || parsed.getUTCMonth() !== month - 1 || parsed.getUTCDate() !== day || !Number.isFinite(amount)) {
+      return { entries: sortByDay(entries), error: problem };
+    }
+    const iso = parsed.toISOString().slice(0, 10);
+    entries.push({ day: time / 86400000, iso, label: iso.split("-").reverse().join("-"), amount });
+  }
+  return { entries: sortByDay(entries), error: "" };
+}
+
+function sortByDay(entries: DatedCashflow[]) {
+  return [...entries].sort((a, b) => a.day - b.day);
+}
+
+function rateResult(label: string, cashflows: number[], times: number[], schedule: Row[], chart: CalculatorResult["chart"], invalid: string): CalculatorResult {
+  const solved = invalid ? undefined : solveRate(cashflows, times);
+  const error = invalid || (solved === undefined ? RATE_FAILURE_MESSAGE : "");
+  if (error || solved === undefined) return { summary: { [label]: error, "Cashflows": cashflows.length }, schedule, chart, error };
+  return { summary: { [label]: solved * 100, "Cashflows": cashflows.length }, schedule, chart, rate: solved * 100 };
+}
+
+function solveRate(cashflows: number[], times: number[]): number | undefined {
+  const valueAt = (rate: number) => cashflows.reduce((sum, cashflow, index) => sum + cashflow / (1 + rate) ** times[index], 0);
+  const scale = Math.max(1, cashflows.reduce((sum, cashflow) => sum + Math.abs(cashflow), 0));
+  const reliable = (rate: number) => Number.isFinite(rate) && Math.abs(valueAt(rate)) / scale <= 1e-7;
 
   let rate = 0.1;
-  for (let i = 0; i < 50; i += 1) {
-    const f = cashflows.reduce((sum, cashflow, index) => sum + cashflow / (1 + rate) ** index, 0);
-    const d = cashflows.reduce((sum, cashflow, index) => sum - (index * cashflow) / (1 + rate) ** (index + 1), 0);
-    if (Math.abs(d) < 1e-9) break;
-    const nextRate = rate - f / d;
-    if (!Number.isFinite(nextRate) || nextRate <= -0.999999) {
-      return { summary: { [label]: RATE_FAILURE_MESSAGE, "Cashflows": cashflows.length }, schedule, chart, error: RATE_FAILURE_MESSAGE };
-    }
-    if (Math.abs(nextRate - rate) < 1e-10) {
-      rate = nextRate;
+  for (let i = 0; i < 60; i += 1) {
+    const slope = cashflows.reduce((sum, cashflow, index) => sum - (times[index] * cashflow) / (1 + rate) ** (times[index] + 1), 0);
+    if (Math.abs(slope) < 1e-9) break;
+    const next = rate - valueAt(rate) / slope;
+    if (!Number.isFinite(next) || next <= -0.999999) {
+      rate = Number.NaN;
       break;
     }
-    rate = nextRate;
+    const settled = Math.abs(next - rate) < 1e-10;
+    rate = next;
+    if (settled) break;
   }
-  const displayRate = annualized ? ((1 + rate) ** 12 - 1) * 100 : rate * 100;
-  const residual = cashflows.reduce((sum, cashflow, index) => sum + cashflow / (1 + rate) ** index, 0);
-  const scale = Math.max(1, cashflows.reduce((sum, cashflow) => sum + Math.abs(cashflow), 0));
-  if (!Number.isFinite(displayRate) || Math.abs(residual) / scale > 1e-7) {
-    return { summary: { [label]: RATE_FAILURE_MESSAGE, "Cashflows": cashflows.length }, schedule, chart, error: RATE_FAILURE_MESSAGE };
+  if (reliable(rate)) return rate;
+
+  // Newton's method left the valid range: look for a sign change, then halve it.
+  const edges = [-0.99, -0.9, -0.75, -0.5, -0.25, 0, 0.1, 0.25, 0.5, 1, 2, 5, 10, 100, 1000];
+  for (let i = 0; i < edges.length - 1; i += 1) {
+    let low = edges[i];
+    let high = edges[i + 1];
+    if (valueAt(low) * valueAt(high) > 0) continue;
+    for (let step = 0; step < 200; step += 1) {
+      const middle = (low + high) / 2;
+      if (valueAt(low) * valueAt(middle) <= 0) high = middle;
+      else low = middle;
+    }
+    const middle = (low + high) / 2;
+    if (reliable(middle)) return middle;
   }
-  return { summary: { [label]: displayRate, "Cashflows": cashflows.length }, schedule, chart, rate: displayRate };
+  return undefined;
 }
 
 function validateCashflows(cashflows: number[]) {

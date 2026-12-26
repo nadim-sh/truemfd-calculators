@@ -8,6 +8,6 @@ export const calculators: CalculatorDefinition[] = [
   { slug: "swp", name: "SWP", category: "Withdrawal", summary: "Model monthly withdrawals and remaining corpus over time.", fields: ["corpus", "monthlyWithdrawal", "annualReturn", "years"], engine: "swp" },
   { slug: "ppf", name: "PPF", category: "Government", summary: "Plan PPF maturity with configurable rate and extension period.", fields: ["yearlyInvestment", "annualReturn", "years"], engine: "ppf" },
   { slug: "sip-vs-lumpsum", name: "SIP vs Lumpsum", category: "Comparison", summary: "Compare disciplined monthly investing with one-time investing.", fields: ["monthlyInvestment", "principal", "annualReturn", "years"], engine: "sipVsLumpsum" },
-  { slug: "xirr", name: "XIRR", category: "Returns", summary: "Calculate annualized returns for dated irregular cashflows.", fields: ["cashflows"], engine: "xirr" },
+  { slug: "xirr", name: "XIRR", category: "Returns", summary: "Calculate annualized returns for dated irregular cashflows.", fields: ["datedCashflows"], engine: "xirr" },
   { slug: "irr", name: "IRR", category: "Returns", summary: "Calculate periodic return for cashflow series.", fields: ["cashflows"], engine: "irr" }
 ];

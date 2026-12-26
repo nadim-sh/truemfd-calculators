@@ -1,4 +1,4 @@
-const CACHE_NAME = "truemfd-calculators-v3";
+const CACHE_NAME = "truemfd-calculators-v4";
 const APP_SHELL = [
   "/",
   "/offline.html",

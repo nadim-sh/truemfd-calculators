@@ -1,5 +1,5 @@
 import { EngineName } from "../calculators/types";
-import { CalculatorResult } from "./financialEngine";
+import { CalculatorResult, parseDatedCashflows } from "./financialEngine";
 
 type Input = Record<string, number | string>;
 type ApiResult = {
@@ -26,17 +26,21 @@ const endpoints: Record<EngineName, string> = {
 const summaryLabels: Record<string, string> = {
   corpus_remaining: "Corpus remaining",
   extra_gain_vs_flat_sip: "Extra gain vs Flat SIP",
+  extra_invested_vs_flat_sip: "Extra invested vs Flat SIP",
   final_monthly_sip: "Final monthly SIP",
   future_value: "Future value",
   gain: "Estimated gain",
   goal_amount: "Goal amount",
+  illustrated_difference: "Illustrated difference",
   interest: "Interest earned",
+  lumpsum_invested: "Lumpsum invested",
   lumpsum_value: "Lumpsum value",
   maturity_value: "Maturity value",
   monthly_sip_required: "Monthly SIP required",
   rate: "Rate",
-  recommendation: "Recommendation",
+  sip_invested: "SIP invested",
   sip_value: "SIP value",
+  starting_corpus: "Starting corpus",
   total_investment: "Total investment",
   total_withdrawal: "Total withdrawal",
   years: "Years"
@@ -47,6 +51,8 @@ export async function runCalculatorApi(engine: EngineName, input: Input): Promis
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(toPayload(engine, input))
+  }).catch(() => {
+    throw new Error("The checking service didn't answer");
   });
 
   if (!response.ok) {
@@ -81,6 +87,7 @@ function toPayload(engine: EngineName, input: Input) {
     case "sipVsLumpsum":
       return { monthly_investment: n("monthlyInvestment"), principal: n("principal"), annual_return: n("annualReturn"), years: n("years") };
     case "xirr":
+      return { cashflows: parseDatedCashflows(String(input.datedCashflows ?? "")).entries.map(({ iso, amount }) => ({ date: iso, amount })) };
     case "irr":
       return { cashflows: String(input.cashflows ?? "").split(",").map((item) => Number(item.trim())).filter(Number.isFinite) };
   }
@@ -88,7 +95,7 @@ function toPayload(engine: EngineName, input: Input) {
 
 function fromApiResult(apiResult: ApiResult): CalculatorResult {
   const summary = Object.fromEntries(
-    Object.entries(apiResult.result).map(([key, value]) => [summaryLabel(apiResult.calculator, key), normalizeValue(key, value)])
+    Object.entries(apiResult.result).map(([key, value]) => [summaryLabel(apiResult.calculator, key), value])
   );
 
   return {
@@ -128,15 +135,12 @@ function summaryLabel(calculator: string, key: string) {
   return summaryLabels[key] ?? titleize(key);
 }
 
-function normalizeValue(key: string, value: number | string) {
-  if (key === "recommendation" && value === "sip") return "SIP leads for these inputs";
-  if (key === "recommendation" && value === "lumpsum") return "Lumpsum leads for these inputs";
-  return value;
-}
-
-function normalizeBaseUrl(url: string) {
-  const base = url.startsWith("http") ? url : `https://${url}`;
-  return base.replace(/\/$/, "");
+// Render hands over the service's bare name ("truemfd-calculators-api"), which only works inside
+// Render. A visitor's browser needs the public address.
+export function normalizeBaseUrl(url: string) {
+  if (url.startsWith("http")) return url.replace(/\/$/, "");
+  const host = url.replace(/\/$/, "");
+  return `https://${host.includes(".") ? host : `${host}.onrender.com`}`;
 }
 
 function pickFutureValue(summary: Record<string, number | string>) {
